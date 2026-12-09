@@ -29,6 +29,7 @@ export function ErrorBoundary({ error, retry }) {
 }
 
 export default function Voting(props) {
+  const BALLOT_POLLING_MS = 60000;
   const {user_id, reset, pageUrl, initToastmost, appActive} = useAgenda();
   const {clubs, meeting, queryData, agenda, message, setMessage} = useClubMeetingStore();
   const club = (clubs && clubs.length) ? clubs[0] : {};
@@ -45,39 +46,66 @@ export default function Voting(props) {
   const [yesNo,setYesNo] = useState(false);
   const [votesToAdd,setVotesToAdd] = useState(false);
   const [closeBallotSelection,setCloseBallotSelection] = useState(0);
-  const [pollingInterval,setPollingInterval] = useState(null);
   const { width } = useWindowDimensions();
   const [appIsReady, setAppIsReady] = React.useState(false);
   const identifier = club.code;
-  const [nextCheck, setNextCheck] = useState(0);
 
-  useEffect(
-    () => {
-      if(!clubs || !clubs.length) {
-        console.log('trying to initialize');
-        initToastmost();
-        return;
+  const getBallots = useCallback(() => {
+    console.log('get ballots called for agenda',queryData.agendas);
+    if(!agenda || !agenda.post_id || !club.domain || !club.code)
+      return null;
+    const ts = new Date().getTime();
+    const url = 'https://'+club.domain+'/wp-json/rsvptm/v1/regularvoting/'+agenda.post_id+'?mobile='+club.code+'&t='+ts;
+    setMessage('Checking for ballots ...');
+    console.log('get ballots' + url);
+    fetch(url).then((res) => {
+      if(res.ok) {
+        setMessage('');
+        return res.json();
       }
-      if(Date.now() > nextCheck){
-        setNextCheck(Date.now() + 60000);
-        getBallots();  
+      else {
+        console.log('fetch not ok',res);
+        if('401' == res.status)
+        setMessage('Problem connecting to server.');
+        else
+        setMessage('Problem connecting, status code: '+res.status);
       }
-}, []);
+    }).then((data) => {
+      console.log('getBallots data',data);
+      setVotingdata(data);
+      setAppIsReady(true);
+    }   ).catch(
+      (error) => {
+        console.log('fetch error',error);
+        setMessage('Unable to connect. Possibly a network error or typo in domain name '+club.domain+'.');
+      }
+    )
+  }, [agenda, club.code, club.domain, queryData.agendas, setMessage]);
+
+  useEffect(() => {
+    if(!clubs || !clubs.length) {
+      console.log('trying to initialize');
+      initToastmost();
+      return;
+    }
+  }, [clubs, initToastmost]);
 
   useEffect(() => {
     if(!pageUrl.includes('Voting') || !appActive) {
       return;
     }
-    if(Date.now() > nextCheck) {
-      setNextCheck(Date.now() + 60000);
+    getBallots();
+    const intervalId = setInterval(() => {
       getBallots();
-    }
-  }, [appActive, nextCheck, pageUrl]);
+    }, BALLOT_POLLING_MS);
+    return () => {
+      clearInterval(intervalId);
+    };
+  }, [appActive, getBallots, pageUrl]);
 
   useEffect(() => {
     if(votingdata.post_id && votingdata.post_id != agenda.post_id) {
       setVotingdata({});
-      setNextCheck(Date.now());
     }
   }, [agenda.post_id, votingdata.post_id]);
 
@@ -90,38 +118,6 @@ export default function Voting(props) {
     await Clipboard.setStringAsync(votingdata.weblink);
     setMessage('Web voting link copied to clipboard. You can paste it into an email or text message to send to members.');
   };
-
-      function getBallots() {
-        console.log('get ballots called for agenda',queryData.agendas);
-        if(!agenda || !agenda.post_id)
-          return null;
-        const ts = new Date().getTime();
-        const url = 'https://'+club.domain+'/wp-json/rsvptm/v1/regularvoting/'+agenda.post_id+'?mobile='+club.code+'&t='+ts;
-        setMessage('Checking for ballots ...');
-        console.log('get ballots' + url);
-        fetch(url).then((res) => {
-          if(res.ok) {
-            setMessage('');
-            return res.json();
-          }
-          else {
-            console.log('fetch not ok',res);
-            if('401' == res.status)
-            setMessage('Problem connecting to server.');
-            else
-            setMessage('Problem connecting, status code: '+res.status);
-          }
-        }).then((data) => {
-          console.log('getBallots data',data);
-          setVotingdata(data);
-          setAppIsReady(true);
-    }   ).catch(
-          (error) => {
-            console.log('fetch error',error);
-            setMessage('Unable to connect. Possibly a network error or typo in domain name '+club.domain+'.');
-          }
-        )
-      }
 
   function sendVotingUpdate(update) {
     const ts = new Date().getTime();
