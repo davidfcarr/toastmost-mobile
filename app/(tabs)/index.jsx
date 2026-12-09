@@ -113,7 +113,7 @@ export default function Home (props) {
         return;
       }
       setAbsenceLoading(true);
-      const result = await fetchAbsences({ post_id: currentPostId, user_id: currentUserId });
+      const result = await fetchAbsences({ post_id: currentPostId, user_id: currentUserId, code: club?.code || '' });
       applyAbsenceResponse(result);
       setAbsenceLoading(false);
     }

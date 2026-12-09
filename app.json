@@ -39,7 +39,8 @@
           "android": {
             "kotlinVersion": "2.0.21",
             "compileSdkVersion": 36,
-            "targetSdkVersion": 36
+            "targetSdkVersion": 36,
+            "enableProguardInReleaseBuilds": true
           }
         }
       ],

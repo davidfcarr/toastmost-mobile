@@ -502,7 +502,7 @@ https://demo.toastmost.org/wp-json/rsvptm/v1/mobile/1-xbIc3a00?ask=role_status&r
         return null;
       }
 
-      const endpoint = `https://${clubDomain}/wp-json/rsvptm/v1/absences?post_id=${encodeURIComponent(postId)}&user_id=${encodeURIComponent(actingUserId)}&_locale=user`;
+      const endpoint = `https://${clubDomain}/wp-json/rsvptm/v1/absences?post_id=${encodeURIComponent(postId)}&user_id=${encodeURIComponent(actingUserId)}&code=${encodeURIComponent(request?.code || '')}&_locale=user`;
       const res = await fetch(endpoint);
       if(!res.ok) {
         throw new Error('fetchAbsences status ' + res.status);
