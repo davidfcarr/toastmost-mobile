@@ -363,9 +363,18 @@ export default function Home (props) {
 
 
       useEffect(() => {
-        if(clubs.length)
-          getToastData(clubs[0],'useEffect initial');
-      }, []);
+        if(!clubs.length) {
+          return;
+        }
+        const hasCurrentClubData =
+          queryData
+          && queryData.domain === clubs[0].domain
+          && Array.isArray(queryData.agendas)
+          && queryData.agendas.length;
+        if(!hasCurrentClubData) {
+          getToastData(clubs[0], 'agenda screen initial load');
+        }
+      }, [clubs, queryData?.domain, queryData?.agendas?.length]);
     
     useEffect(() => {
       const newagenda = (queryData && queryData.agendas) ? queryData.agendas[meeting] : {};

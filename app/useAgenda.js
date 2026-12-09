@@ -6,8 +6,32 @@ import useClubMeetingStore from './store';
 import * as Linking from 'expo-linking';
 import { translateTerm } from './TranslatedText';
 
+const meetingDetailsInFlight = new Set();
+const loadedMeetingDetails = new Set();
+const toastDataRequestsInFlight = new Set();
+
 function makeClubUrl(domain, code) {
   return 'https://' + domain + '/wp-json/rsvptm/v1/mobile/' + code;
+}
+
+function makeMeetingKey(domain, postId) {
+  return `${domain || ''}:${postId || ''}`;
+}
+
+function hasAgendaDetails(agenda) {
+  if(!agenda) {
+    return false;
+  }
+  if(Array.isArray(agenda.roles) && agenda.roles.length) {
+    return true;
+  }
+  if(typeof agenda.html === 'string' && agenda.html.trim().length) {
+    return true;
+  }
+  if(typeof agenda.intros === 'string' && agenda.intros.trim().length) {
+    return true;
+  }
+  return false;
 }
 
 function haveClubsChanged(currentClubs, nextClubs) {
@@ -105,7 +129,6 @@ export default function useAgenda() {
     const [user_id, setUserId] = useState(0);
     const [sendPlatform, setSendPlatform] = useState(true);
     const [pageUrl, setPageUrl] = useState('');
-    const [loadedMeetings, setLoadedMeetings] = useState(new Set());
     const {queryData, setQueryData,clubs, setClubs, excludedDomains, setExcludedDomains, meeting, setMeeting,agenda,setAgenda, message, setMessage, language, setLanguage, nextUpdate, setNextUpdate, setNewsite} = useClubMeetingStore();
     const url = Linking.useURL();
     const appActive = AppState.currentState == 'active';
@@ -207,11 +230,24 @@ async function saveLanguage(l) {
 }
 
   async function fetchMeetingDetails(postId) {
-    if(!postId || loadedMeetings.has(postId) || !clubs.length) {
+    if(!postId || !clubs.length) {
       return;
     }
-    console.log('fetchMeetingDetails for post_id', postId);
     const currentClub = clubs[0];
+    const requestKey = makeMeetingKey(currentClub.domain, postId);
+    if(loadedMeetingDetails.has(requestKey) || meetingDetailsInFlight.has(requestKey)) {
+      return;
+    }
+
+    const currentQueryData = useClubMeetingStore.getState().queryData || {};
+    const existingAgenda = (currentQueryData.agendas || []).find((a) => a.post_id === postId);
+    if(hasAgendaDetails(existingAgenda)) {
+      loadedMeetingDetails.add(requestKey);
+      return;
+    }
+
+    meetingDetailsInFlight.add(requestKey);
+    console.log('fetchMeetingDetails for post_id', postId);
     let queryString = `${currentClub.url.replace('/wp-json/rsvptm/v1/mobile/', '/wp-json/rsvptm/v1/mobile_agenda/')}/${postId}?language=${language}`;
     
     try {
@@ -222,7 +258,8 @@ async function saveLanguage(l) {
       }
       const data = await response.json();
       if(data.agenda) {
-        const updatedAgendas = [...(queryData.agendas || [])];
+        const latestQueryData = useClubMeetingStore.getState().queryData || {};
+        const updatedAgendas = [...(latestQueryData.agendas || [])];
         const existingIndex = updatedAgendas.findIndex(a => a.post_id === postId);
         if(existingIndex >= 0) {
           updatedAgendas[existingIndex] = data.agenda;
@@ -230,16 +267,18 @@ async function saveLanguage(l) {
           updatedAgendas.push(data.agenda);
         }
         
-        const updatedQueryData = {...queryData, agendas: updatedAgendas};
+        const updatedQueryData = {...latestQueryData, agendas: updatedAgendas};
         if(data.members) {
           updatedQueryData.members = data.members;
         }
         setQueryData(updatedQueryData);
-        setLoadedMeetings(prev => new Set([...prev, postId]));
+        loadedMeetingDetails.add(requestKey);
         console.log('loaded meeting details for', postId);
       }
     } catch (error) {
       console.log('fetchMeetingDetails error', error);
+    } finally {
+      meetingDetailsInFlight.delete(requestKey);
     }
   }
   
@@ -251,8 +290,16 @@ async function saveLanguage(l) {
     if(reset) {
       setReset(false);
     }
-    getToastData(clubs[0],'useEffect clubs list changed', true);
-  }, [clubs])
+    const needsInitialLoad =
+      !queryData ||
+      !Array.isArray(queryData.agendas) ||
+      !queryData.agendas.length ||
+      queryData.domain !== clubs[0].domain;
+
+    if(needsInitialLoad) {
+      getToastData(clubs[0],'useEffect clubs list changed', true);
+    }
+  }, [clubs, queryData?.domain, queryData?.agendas?.length, reset])
 
   useEffect(() => {
     storeExcludedDomains();
@@ -281,7 +328,8 @@ async function saveLanguage(l) {
       // Lazy load the full details for this meeting if not already loaded
       if(queryData.meetings && queryData.meetings[meeting]) {
         const postId = queryData.meetings[meeting].post_id;
-        if(postId && !loadedMeetings.has(postId)) {
+        const meetingAgenda = queryData.agendas[meeting];
+        if(postId && !hasAgendaDetails(meetingAgenda)) {
           fetchMeetingDetails(postId);
         }
       }
@@ -290,13 +338,17 @@ async function saveLanguage(l) {
       return;
     setMembers(queryData.members);
     setUserId(queryData.user_id);
-  }, [clubs, queryData, meeting, loadedMeetings])
+  }, [clubs, queryData, meeting])
 
   function getCurrentClub() { return (clubs && clubs.length) ? clubs[0] : null; }
 
   function getToastData(currentClub, context = '', lightweight = false) {
     console.log('getToastData called from '+context+' for ',currentClub,' lightweight='+lightweight);
     if(!currentClub || !currentClub.url) {
+      return;
+    }
+    const requestKey = `${currentClub.domain}:${lightweight ? 'lightweight' : 'full'}`;
+    if(toastDataRequestsInFlight.has(requestKey)) {
       return;
     }
     if(currentClub.domain != clubs[0].domain)
@@ -315,6 +367,7 @@ async function saveLanguage(l) {
       setSendPlatform(false);
     }
     console.log('getToastData query',queryString);
+    toastDataRequestsInFlight.add(requestKey);
     fetch(queryString).then((res) => {
       if(res.ok) {
         setMessage('');
@@ -342,14 +395,23 @@ async function saveLanguage(l) {
       // If we got meetings instead of agendas, we're in lightweight mode
       if(data.meetings && (!data.agendas || data.agendas.length === 0)) {
         // Store the meetings list for lazy loading
-        data.agendas = data.meetings.map(m => ({
+        const existingAgendas = (queryData && Array.isArray(queryData.agendas)) ? queryData.agendas : [];
+        data.agendas = data.meetings.map(m => {
+          const existingAgenda = existingAgendas.find((agendaItem) => agendaItem.post_id === m.post_id);
+          if(hasAgendaDetails(existingAgenda)) {
+            const detailKey = makeMeetingKey(data.domain || currentClub.domain, m.post_id);
+            loadedMeetingDetails.add(detailKey);
+            return existingAgenda;
+          }
+          return ({
           post_id: m.post_id,
           title: m.title,
           timestamp: m.timestamp,
           roles: [],
           html: '',
           intros: []
-        }));
+          });
+        });
       }
       
       if(!data.agendas) {
@@ -374,7 +436,9 @@ async function saveLanguage(l) {
         console.log('fetch error',error);
         setMessage('Unable to connect. Possibly a network error or typo in domain name '+clubs[0].domain+'.');
       }
-    )
+    ).finally(() => {
+      toastDataRequestsInFlight.delete(requestKey);
+    });
   }
 
 /*
