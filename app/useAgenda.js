@@ -105,6 +105,7 @@ export default function useAgenda() {
     const [user_id, setUserId] = useState(0);
     const [sendPlatform, setSendPlatform] = useState(true);
     const [pageUrl, setPageUrl] = useState('');
+    const [loadedMeetings, setLoadedMeetings] = useState(new Set());
     const {queryData, setQueryData,clubs, setClubs, excludedDomains, setExcludedDomains, meeting, setMeeting,agenda,setAgenda, message, setMessage, language, setLanguage, nextUpdate, setNextUpdate, setNewsite} = useClubMeetingStore();
     const url = Linking.useURL();
     const appActive = AppState.currentState == 'active';
@@ -204,6 +205,43 @@ async function saveLanguage(l) {
     console.error(e)
   }      
 }
+
+  async function fetchMeetingDetails(postId) {
+    if(!postId || loadedMeetings.has(postId) || !clubs.length) {
+      return;
+    }
+    console.log('fetchMeetingDetails for post_id', postId);
+    const currentClub = clubs[0];
+    let queryString = `${currentClub.url.replace('/wp-json/rsvptm/v1/mobile/', '/wp-json/rsvptm/v1/mobile_agenda/')}/${postId}?language=${language}`;
+    
+    try {
+      const response = await fetch(queryString);
+      if(!response.ok) {
+        console.log('fetchMeetingDetails response not ok', response.status);
+        return;
+      }
+      const data = await response.json();
+      if(data.agenda) {
+        const updatedAgendas = [...(queryData.agendas || [])];
+        const existingIndex = updatedAgendas.findIndex(a => a.post_id === postId);
+        if(existingIndex >= 0) {
+          updatedAgendas[existingIndex] = data.agenda;
+        } else {
+          updatedAgendas.push(data.agenda);
+        }
+        
+        const updatedQueryData = {...queryData, agendas: updatedAgendas};
+        if(data.members) {
+          updatedQueryData.members = data.members;
+        }
+        setQueryData(updatedQueryData);
+        setLoadedMeetings(prev => new Set([...prev, postId]));
+        console.log('loaded meeting details for', postId);
+      }
+    } catch (error) {
+      console.log('fetchMeetingDetails error', error);
+    }
+  }
   
   useEffect(() => {
     if(!clubs.length && !reset) {
@@ -213,7 +251,7 @@ async function saveLanguage(l) {
     if(reset) {
       setReset(false);
     }
-    getToastData(clubs[0],'useEffect clubs list changed');
+    getToastData(clubs[0],'useEffect clubs list changed', true);
   }, [clubs])
 
   useEffect(() => {
@@ -239,27 +277,38 @@ async function saveLanguage(l) {
     if(queryData && queryData.agendas && queryData.agendas.length) {
       setAgenda(queryData.agendas[meeting]);
       console.log('set agenda for '+meeting+'of '+queryData.agendas.length);
+      
+      // Lazy load the full details for this meeting if not already loaded
+      if(queryData.meetings && queryData.meetings[meeting]) {
+        const postId = queryData.meetings[meeting].post_id;
+        if(postId && !loadedMeetings.has(postId)) {
+          fetchMeetingDetails(postId);
+        }
+      }
     }
     else
       return;
     setMembers(queryData.members);
     setUserId(queryData.user_id);
-  }, [clubs, queryData])
+  }, [clubs, queryData, meeting, loadedMeetings])
 
   function getCurrentClub() { return (clubs && clubs.length) ? clubs[0] : null; }
 
-  function getToastData(currentClub, context = '') {
-    console.log('getToastData called from '+context+' for ',currentClub);
+  function getToastData(currentClub, context = '', lightweight = false) {
+    console.log('getToastData called from '+context+' for ',currentClub,' lightweight='+lightweight);
     if(!currentClub || !currentClub.url) {
       return;
     }
     if(currentClub.domain != clubs[0].domain)
-      return getToastData(clubs[0],'inside getToastData, domain not matching');
+      return getToastData(clubs[0],'inside getToastData, domain not matching', lightweight);
     console.log('getToastData currentClub domain',currentClub.domain);
     console.log('getToastData clubs[0] domain',clubs[0].domain);
     if(message && message.includes('Updating ...'))
       return;
     let queryString = currentClub.url+'?language='+language;
+    if(lightweight) {
+      queryString += '&lightweight=1';
+    }
     if(sendPlatform)
     {
       queryString += '&mobileos='+Platform.OS;/*+'&language=fr_FR';*/
@@ -282,13 +331,32 @@ async function saveLanguage(l) {
           clearInterval(pollingInterval);  
       }
     }).then((data) => {
-      if(!data || !data.agendas) {
+      if(!data) {
         setMessage('Error downloading data for '+currentClub.domain+' - check Settings screen');
         return;
       }
       if(data.domain != clubs[0].domain) {
-        return getToastData(clubs[0],'returned data domain not matching');
+        return getToastData(clubs[0],'returned data domain not matching', lightweight);
       }
+      
+      // If we got meetings instead of agendas, we're in lightweight mode
+      if(data.meetings && (!data.agendas || data.agendas.length === 0)) {
+        // Store the meetings list for lazy loading
+        data.agendas = data.meetings.map(m => ({
+          post_id: m.post_id,
+          title: m.title,
+          timestamp: m.timestamp,
+          roles: [],
+          html: '',
+          intros: []
+        }));
+      }
+      
+      if(!data.agendas) {
+        setMessage('Error downloading data for '+currentClub.domain+' - check Settings screen');
+        return;
+      }
+      
       const mergedClubs = mergeClubAccess(clubs, currentClub, data.other_domains, currentClub.code || data.code, excludedDomains);
       if(haveClubsChanged(clubs, mergedClubs)) {
         setClubs(mergedClubs);
@@ -538,5 +606,5 @@ https://demo.toastmost.org/wp-json/rsvptm/v1/mobile/1-xbIc3a00?ask=role_status&r
       
    return {setDefaultClub, toastmostData, getToastData, setReset, lastUpdate, setLastUpdate, refreshTime, version,pageUrl,
     addClub, removeClub, updateClub, updateRole, sendEmail, takeVoteCounter, getAgenda, getCurrentClub, agenda, members, user_id, 
-    emailAgenda, absence, fetchAbsences, saveLanguage, suggestTranslations, getProgress, initToastmost, appActive, resetClubData};
+    emailAgenda, absence, fetchAbsences, saveLanguage, suggestTranslations, getProgress, initToastmost, appActive, resetClubData, fetchMeetingDetails};
 }
