@@ -363,7 +363,7 @@ async function saveLanguage(l) {
     const offset = Number.isInteger(latestQueryData.next_meeting_offset)
       ? latestQueryData.next_meeting_offset
       : (Array.isArray(latestQueryData.meetings) ? latestQueryData.meetings.length : 0);
-    const limit = 4;
+    const limit = 10;
     const queryString = `${currentClub.url}?language=${language}&lightweight=1&meeting_offset=${offset}&meeting_limit=${limit}`;
 
     moreMeetingsRequestsInFlight.add(requestKey);
@@ -470,7 +470,7 @@ async function saveLanguage(l) {
       return;
     let queryString = currentClub.url+'?language='+language;
     if(lightweight) {
-      queryString += '&lightweight=1';
+      queryString += '&lightweight=1&meeting_limit=10';
     }
     if(sendPlatform)
     {
