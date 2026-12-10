@@ -56,6 +56,7 @@ function hasAgendaDetails(agenda) {
     });
 
     const existingAgendas = Array.isArray(existingQueryData?.agendas) ? existingQueryData.agendas : [];
+    const incomingAgendas = Array.isArray(incomingData?.agendas) ? incomingData.agendas : [];
     const agendasByPostId = new Map();
     existingAgendas.forEach((agendaItem) => {
       if(agendaItem && agendaItem.post_id) {
@@ -63,6 +64,23 @@ function hasAgendaDetails(agenda) {
         if(hasAgendaDetails(agendaItem)) {
           loadedMeetingDetails.add(makeMeetingKey(domain, agendaItem.post_id));
         }
+      }
+    });
+    incomingAgendas.forEach((agendaItem) => {
+      if(!agendaItem || !agendaItem.post_id) {
+        return;
+      }
+      const existingAgenda = agendasByPostId.get(agendaItem.post_id);
+      if(!existingAgenda) {
+        agendasByPostId.set(agendaItem.post_id, agendaItem);
+        if(hasAgendaDetails(agendaItem)) {
+          loadedMeetingDetails.add(makeMeetingKey(domain, agendaItem.post_id));
+        }
+        return;
+      }
+      if(hasAgendaDetails(agendaItem) && !hasAgendaDetails(existingAgenda)) {
+        agendasByPostId.set(agendaItem.post_id, agendaItem);
+        loadedMeetingDetails.add(makeMeetingKey(domain, agendaItem.post_id));
       }
     });
 
@@ -504,8 +522,7 @@ async function saveLanguage(l) {
         return getToastData(clubs[0],'returned data domain not matching', lightweight);
       }
       
-      // If we got meetings instead of agendas, we're in lightweight mode
-      if(data.meetings && (!data.agendas || data.agendas.length === 0)) {
+      if(data.meetings && data.meetings.length) {
         const merged = mergeLightweightMeetingData(queryData, data, data.domain || currentClub.domain);
         data.meetings = merged.meetings;
         data.agendas = merged.agendas;

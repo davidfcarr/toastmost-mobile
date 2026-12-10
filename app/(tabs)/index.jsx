@@ -191,8 +191,11 @@ export default function Home (props) {
         return;
       }
 
+      const meetingCount = Array.isArray(queryData.meetings) && queryData.meetings.length
+        ? queryData.meetings.length
+        : queryData.agendas.length;
       const nextMeeting = meeting + 1;
-      if(queryData.agendas.length > nextMeeting) {
+      if(meetingCount > nextMeeting) {
         setMeeting(nextMeeting);
         return;
       }
@@ -499,7 +502,7 @@ export default function Home (props) {
                   <Octicons name="arrow-left" size={24} color="black" style={{ width: 24 }} />
                 </Pressable> : null}
                 <Text>{agenda && agenda.title}</Text>
-                {(meeting < queryData.agendas.length -1 || queryData.has_more_meetings) ?
+                {(meeting < ((Array.isArray(queryData.meetings) && queryData.meetings.length) ? queryData.meetings.length : queryData.agendas.length) -1 || queryData.has_more_meetings) ?
                 <Pressable
                   onPress={goToNextMeeting}
                   style={{ marginLeft: 10 }}
