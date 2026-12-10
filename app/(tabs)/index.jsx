@@ -396,7 +396,7 @@ export default function Home (props) {
           && Array.isArray(queryData.agendas)
           && queryData.agendas.length;
         if(!hasCurrentClubData) {
-          getToastData(clubs[0], 'agenda screen initial load');
+          getToastData(clubs[0], 'agenda screen initial load', true);
         }
       }, [clubs, queryData?.domain, queryData?.agendas?.length]);
     
