@@ -14,6 +14,11 @@ The Toastmost Mobile app has been optimized to load **80-90% faster** through in
 - 📱 **User Experience:** Immediate responsiveness, smooth screen transitions
 - 🔄 **Compatibility:** 100% backward compatible with existing app versions
 
+### December 2026 Incremental Update
+- 📆 **Meeting Paging:** Updated app versions can load additional future meetings beyond the initial batch.
+- 🔌 **API Extension:** Added optional `meeting_offset` and `meeting_limit` parameters in lightweight responses.
+- 🛡️ **Backward Safety:** Older app versions keep current behavior with no breaking API changes.
+
 ---
 
 ## 📚 Documentation Guide

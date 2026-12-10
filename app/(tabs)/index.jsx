@@ -48,7 +48,7 @@ export default function Home (props) {
     const [absenceMemberList, setAbsenceMemberList] = useState([]);
     const [absenceManagerCap, setAbsenceManagerCap] = useState(false);
     const [absenceLoading, setAbsenceLoading] = useState(false);
-    const {updateRole, getToastData, absence, fetchAbsences} = useAgenda();
+    const {updateRole, getToastData, absence, fetchAbsences, fetchMoreMeetings} = useAgenda();
     const timeNow = Date.now();
     const {clubs, setClubs, meeting, setMeeting,agenda,setAgenda, message, setMessage,queryData,language,nextUpdate,setNextUpdate,newsite} = useClubMeetingStore();
     const club = (clubs && clubs.length) ? clubs[0] : {};
@@ -184,6 +184,30 @@ export default function Home (props) {
         return new Date(millis).toLocaleDateString();
       }
       return new Date(untilDate).toLocaleDateString();
+    }
+
+    async function goToNextMeeting() {
+      if(!queryData || !Array.isArray(queryData.agendas) || !queryData.agendas.length) {
+        return;
+      }
+
+      const nextMeeting = meeting + 1;
+      if(queryData.agendas.length > nextMeeting) {
+        setMeeting(nextMeeting);
+        return;
+      }
+
+      if(queryData.has_more_meetings) {
+        setMessage('Loading additional meetings ...');
+        const loaded = await fetchMoreMeetings();
+        if(loaded) {
+          setMeeting(nextMeeting);
+        } else {
+          setMessage('');
+        }
+      } else {
+        setMeeting(0);
+      }
     }
 
     const memberOptions = Array.isArray(memberList)
@@ -475,13 +499,9 @@ export default function Home (props) {
                   <Octicons name="arrow-left" size={24} color="black" style={{ width: 24 }} />
                 </Pressable> : null}
                 <Text>{agenda && agenda.title}</Text>
-                {meeting < queryData.agendas.length -1 ?
+                {(meeting < queryData.agendas.length -1 || queryData.has_more_meetings) ?
                 <Pressable
-                  onPress={() => {
-                    const nextMeeting = meeting + 1;
-                    if (queryData.agendas.length > nextMeeting) setMeeting(nextMeeting);
-                    else setMeeting(0);
-                  }}
+                  onPress={goToNextMeeting}
                   style={{ marginLeft: 10 }}
                 >
                   <Octicons name="arrow-right" size={24} color="black" style={{ width: 24 }} />

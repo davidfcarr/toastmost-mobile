@@ -9,6 +9,7 @@ import { translateTerm } from './TranslatedText';
 const meetingDetailsInFlight = new Set();
 const loadedMeetingDetails = new Set();
 const toastDataRequestsInFlight = new Set();
+const moreMeetingsRequestsInFlight = new Set();
 
 function makeClubUrl(domain, code) {
   return 'https://' + domain + '/wp-json/rsvptm/v1/mobile/' + code;
@@ -21,6 +22,68 @@ function makeMeetingKey(domain, postId) {
 function hasAgendaDetails(agenda) {
   if(!agenda) {
     return false;
+  }
+
+  function makeAgendaPlaceholder(meetingItem) {
+    return {
+      post_id: meetingItem.post_id,
+      title: meetingItem.title,
+      timestamp: meetingItem.timestamp,
+      roles: [],
+      html: '',
+      intros: []
+    };
+  }
+
+  function mergeLightweightMeetingData(existingQueryData, incomingData, domain) {
+    const existingMeetings = Array.isArray(existingQueryData?.meetings) ? existingQueryData.meetings : [];
+    const incomingMeetings = Array.isArray(incomingData?.meetings) ? incomingData.meetings : [];
+    const byPostId = new Map();
+    existingMeetings.forEach((meetingItem) => {
+      if(meetingItem && meetingItem.post_id) {
+        byPostId.set(meetingItem.post_id, meetingItem);
+      }
+    });
+    incomingMeetings.forEach((meetingItem) => {
+      if(meetingItem && meetingItem.post_id) {
+        byPostId.set(meetingItem.post_id, meetingItem);
+      }
+    });
+    const mergedMeetings = Array.from(byPostId.values()).sort((a, b) => {
+      const ta = Number(a?.timestamp || 0);
+      const tb = Number(b?.timestamp || 0);
+      return ta - tb;
+    });
+
+    const existingAgendas = Array.isArray(existingQueryData?.agendas) ? existingQueryData.agendas : [];
+    const agendasByPostId = new Map();
+    existingAgendas.forEach((agendaItem) => {
+      if(agendaItem && agendaItem.post_id) {
+        agendasByPostId.set(agendaItem.post_id, agendaItem);
+        if(hasAgendaDetails(agendaItem)) {
+          loadedMeetingDetails.add(makeMeetingKey(domain, agendaItem.post_id));
+        }
+      }
+    });
+
+    const mergedAgendas = mergedMeetings.map((meetingItem) => {
+      const existingAgenda = agendasByPostId.get(meetingItem.post_id);
+      if(existingAgenda) {
+        return existingAgenda;
+      }
+      return makeAgendaPlaceholder(meetingItem);
+    });
+
+    return {
+      meetings: mergedMeetings,
+      agendas: mergedAgendas,
+      has_more_meetings: !!incomingData?.has_more_meetings,
+      next_meeting_offset: Number.isInteger(incomingData?.next_meeting_offset)
+        ? incomingData.next_meeting_offset
+        : mergedMeetings.length,
+      meeting_offset: Number.isInteger(incomingData?.meeting_offset) ? incomingData.meeting_offset : 0,
+      meeting_limit: Number.isInteger(incomingData?.meeting_limit) ? incomingData.meeting_limit : incomingMeetings.length,
+    };
   }
   if(Array.isArray(agenda.roles) && agenda.roles.length) {
     return true;
@@ -233,6 +296,54 @@ async function saveLanguage(l) {
     if(!postId || !clubs.length) {
       return;
     }
+
+    async function fetchMoreMeetings() {
+      if(!clubs.length) {
+        return false;
+      }
+      const currentClub = clubs[0];
+      const latestQueryData = useClubMeetingStore.getState().queryData || {};
+      if(!latestQueryData.has_more_meetings) {
+        return false;
+      }
+
+      const requestKey = currentClub.domain;
+      if(moreMeetingsRequestsInFlight.has(requestKey)) {
+        return false;
+      }
+
+      const offset = Number.isInteger(latestQueryData.next_meeting_offset)
+        ? latestQueryData.next_meeting_offset
+        : (Array.isArray(latestQueryData.meetings) ? latestQueryData.meetings.length : 0);
+      const limit = 4;
+      const queryString = `${currentClub.url}?language=${language}&lightweight=1&meeting_offset=${offset}&meeting_limit=${limit}`;
+
+      moreMeetingsRequestsInFlight.add(requestKey);
+      try {
+        const response = await fetch(queryString);
+        if(!response.ok) {
+          console.log('fetchMoreMeetings response not ok', response.status);
+          return false;
+        }
+        const data = await response.json();
+        if(!data || !Array.isArray(data.meetings) || !data.meetings.length) {
+          return false;
+        }
+
+        const currentData = useClubMeetingStore.getState().queryData || {};
+        const merged = mergeLightweightMeetingData(currentData, data, currentClub.domain);
+        setQueryData({
+          ...currentData,
+          ...merged,
+        });
+        return true;
+      } catch (error) {
+        console.log('fetchMoreMeetings error', error);
+        return false;
+      } finally {
+        moreMeetingsRequestsInFlight.delete(requestKey);
+      }
+    }
     const currentClub = clubs[0];
     const requestKey = makeMeetingKey(currentClub.domain, postId);
     if(loadedMeetingDetails.has(requestKey) || meetingDetailsInFlight.has(requestKey)) {
@@ -388,35 +499,34 @@ async function saveLanguage(l) {
         setMessage('Error downloading data for '+currentClub.domain+' - check Settings screen');
         return;
       }
+      const currentStoreData = useClubMeetingStore.getState().queryData || {};
       if(data.domain != clubs[0].domain) {
         return getToastData(clubs[0],'returned data domain not matching', lightweight);
       }
       
       // If we got meetings instead of agendas, we're in lightweight mode
       if(data.meetings && (!data.agendas || data.agendas.length === 0)) {
-        // Store the meetings list for lazy loading
-        const existingAgendas = (queryData && Array.isArray(queryData.agendas)) ? queryData.agendas : [];
-        data.agendas = data.meetings.map(m => {
-          const existingAgenda = existingAgendas.find((agendaItem) => agendaItem.post_id === m.post_id);
-          if(hasAgendaDetails(existingAgenda)) {
-            const detailKey = makeMeetingKey(data.domain || currentClub.domain, m.post_id);
-            loadedMeetingDetails.add(detailKey);
-            return existingAgenda;
-          }
-          return ({
-          post_id: m.post_id,
-          title: m.title,
-          timestamp: m.timestamp,
-          roles: [],
-          html: '',
-          intros: []
-          });
-        });
+        const merged = mergeLightweightMeetingData(queryData, data, data.domain || currentClub.domain);
+        data.meetings = merged.meetings;
+        data.agendas = merged.agendas;
+        data.has_more_meetings = merged.has_more_meetings;
+        data.next_meeting_offset = merged.next_meeting_offset;
+        data.meeting_offset = merged.meeting_offset;
+        data.meeting_limit = merged.meeting_limit;
       }
       
       if(!data.agendas) {
         setMessage('Error downloading data for '+currentClub.domain+' - check Settings screen');
         return;
+      }
+      if(typeof data.has_more_meetings === 'undefined' && typeof currentStoreData.has_more_meetings !== 'undefined') {
+        data.has_more_meetings = currentStoreData.has_more_meetings;
+      }
+      if(typeof data.next_meeting_offset === 'undefined' && typeof currentStoreData.next_meeting_offset !== 'undefined') {
+        data.next_meeting_offset = currentStoreData.next_meeting_offset;
+      }
+      if((!data.meetings || !data.meetings.length) && Array.isArray(currentStoreData.meetings) && currentStoreData.meetings.length) {
+        data.meetings = currentStoreData.meetings;
       }
       
       const mergedClubs = mergeClubAccess(clubs, currentClub, data.other_domains, currentClub.code || data.code, excludedDomains);
@@ -670,5 +780,5 @@ https://demo.toastmost.org/wp-json/rsvptm/v1/mobile/1-xbIc3a00?ask=role_status&r
       
    return {setDefaultClub, toastmostData, getToastData, setReset, lastUpdate, setLastUpdate, refreshTime, version,pageUrl,
     addClub, removeClub, updateClub, updateRole, sendEmail, takeVoteCounter, getAgenda, getCurrentClub, agenda, members, user_id, 
-    emailAgenda, absence, fetchAbsences, saveLanguage, suggestTranslations, getProgress, initToastmost, appActive, resetClubData, fetchMeetingDetails};
+    emailAgenda, absence, fetchAbsences, saveLanguage, suggestTranslations, getProgress, initToastmost, appActive, resetClubData, fetchMeetingDetails, fetchMoreMeetings};
 }
