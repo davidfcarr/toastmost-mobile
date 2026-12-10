@@ -23,86 +23,6 @@ function hasAgendaDetails(agenda) {
   if(!agenda) {
     return false;
   }
-
-  function makeAgendaPlaceholder(meetingItem) {
-    return {
-      post_id: meetingItem.post_id,
-      title: meetingItem.title,
-      timestamp: meetingItem.timestamp,
-      roles: [],
-      html: '',
-      intros: []
-    };
-  }
-
-  function mergeLightweightMeetingData(existingQueryData, incomingData, domain) {
-    const existingMeetings = Array.isArray(existingQueryData?.meetings) ? existingQueryData.meetings : [];
-    const incomingMeetings = Array.isArray(incomingData?.meetings) ? incomingData.meetings : [];
-    const byPostId = new Map();
-    existingMeetings.forEach((meetingItem) => {
-      if(meetingItem && meetingItem.post_id) {
-        byPostId.set(meetingItem.post_id, meetingItem);
-      }
-    });
-    incomingMeetings.forEach((meetingItem) => {
-      if(meetingItem && meetingItem.post_id) {
-        byPostId.set(meetingItem.post_id, meetingItem);
-      }
-    });
-    const mergedMeetings = Array.from(byPostId.values()).sort((a, b) => {
-      const ta = Number(a?.timestamp || 0);
-      const tb = Number(b?.timestamp || 0);
-      return ta - tb;
-    });
-
-    const existingAgendas = Array.isArray(existingQueryData?.agendas) ? existingQueryData.agendas : [];
-    const incomingAgendas = Array.isArray(incomingData?.agendas) ? incomingData.agendas : [];
-    const agendasByPostId = new Map();
-    existingAgendas.forEach((agendaItem) => {
-      if(agendaItem && agendaItem.post_id) {
-        agendasByPostId.set(agendaItem.post_id, agendaItem);
-        if(hasAgendaDetails(agendaItem)) {
-          loadedMeetingDetails.add(makeMeetingKey(domain, agendaItem.post_id));
-        }
-      }
-    });
-    incomingAgendas.forEach((agendaItem) => {
-      if(!agendaItem || !agendaItem.post_id) {
-        return;
-      }
-      const existingAgenda = agendasByPostId.get(agendaItem.post_id);
-      if(!existingAgenda) {
-        agendasByPostId.set(agendaItem.post_id, agendaItem);
-        if(hasAgendaDetails(agendaItem)) {
-          loadedMeetingDetails.add(makeMeetingKey(domain, agendaItem.post_id));
-        }
-        return;
-      }
-      if(hasAgendaDetails(agendaItem) && !hasAgendaDetails(existingAgenda)) {
-        agendasByPostId.set(agendaItem.post_id, agendaItem);
-        loadedMeetingDetails.add(makeMeetingKey(domain, agendaItem.post_id));
-      }
-    });
-
-    const mergedAgendas = mergedMeetings.map((meetingItem) => {
-      const existingAgenda = agendasByPostId.get(meetingItem.post_id);
-      if(existingAgenda) {
-        return existingAgenda;
-      }
-      return makeAgendaPlaceholder(meetingItem);
-    });
-
-    return {
-      meetings: mergedMeetings,
-      agendas: mergedAgendas,
-      has_more_meetings: !!incomingData?.has_more_meetings,
-      next_meeting_offset: Number.isInteger(incomingData?.next_meeting_offset)
-        ? incomingData.next_meeting_offset
-        : mergedMeetings.length,
-      meeting_offset: Number.isInteger(incomingData?.meeting_offset) ? incomingData.meeting_offset : 0,
-      meeting_limit: Number.isInteger(incomingData?.meeting_limit) ? incomingData.meeting_limit : incomingMeetings.length,
-    };
-  }
   if(Array.isArray(agenda.roles) && agenda.roles.length) {
     return true;
   }
@@ -113,6 +33,86 @@ function hasAgendaDetails(agenda) {
     return true;
   }
   return false;
+}
+
+function makeAgendaPlaceholder(meetingItem) {
+  return {
+    post_id: meetingItem.post_id,
+    title: meetingItem.title,
+    timestamp: meetingItem.timestamp,
+    roles: [],
+    html: '',
+    intros: []
+  };
+}
+
+function mergeLightweightMeetingData(existingQueryData, incomingData, domain) {
+  const existingMeetings = Array.isArray(existingQueryData?.meetings) ? existingQueryData.meetings : [];
+  const incomingMeetings = Array.isArray(incomingData?.meetings) ? incomingData.meetings : [];
+  const byPostId = new Map();
+  existingMeetings.forEach((meetingItem) => {
+    if(meetingItem && meetingItem.post_id) {
+      byPostId.set(meetingItem.post_id, meetingItem);
+    }
+  });
+  incomingMeetings.forEach((meetingItem) => {
+    if(meetingItem && meetingItem.post_id) {
+      byPostId.set(meetingItem.post_id, meetingItem);
+    }
+  });
+  const mergedMeetings = Array.from(byPostId.values()).sort((a, b) => {
+    const ta = Number(a?.timestamp || 0);
+    const tb = Number(b?.timestamp || 0);
+    return ta - tb;
+  });
+
+  const existingAgendas = Array.isArray(existingQueryData?.agendas) ? existingQueryData.agendas : [];
+  const incomingAgendas = Array.isArray(incomingData?.agendas) ? incomingData.agendas : [];
+  const agendasByPostId = new Map();
+  existingAgendas.forEach((agendaItem) => {
+    if(agendaItem && agendaItem.post_id) {
+      agendasByPostId.set(agendaItem.post_id, agendaItem);
+      if(hasAgendaDetails(agendaItem)) {
+        loadedMeetingDetails.add(makeMeetingKey(domain, agendaItem.post_id));
+      }
+    }
+  });
+  incomingAgendas.forEach((agendaItem) => {
+    if(!agendaItem || !agendaItem.post_id) {
+      return;
+    }
+    const existingAgenda = agendasByPostId.get(agendaItem.post_id);
+    if(!existingAgenda) {
+      agendasByPostId.set(agendaItem.post_id, agendaItem);
+      if(hasAgendaDetails(agendaItem)) {
+        loadedMeetingDetails.add(makeMeetingKey(domain, agendaItem.post_id));
+      }
+      return;
+    }
+    if(hasAgendaDetails(agendaItem) && !hasAgendaDetails(existingAgenda)) {
+      agendasByPostId.set(agendaItem.post_id, agendaItem);
+      loadedMeetingDetails.add(makeMeetingKey(domain, agendaItem.post_id));
+    }
+  });
+
+  const mergedAgendas = mergedMeetings.map((meetingItem) => {
+    const existingAgenda = agendasByPostId.get(meetingItem.post_id);
+    if(existingAgenda) {
+      return existingAgenda;
+    }
+    return makeAgendaPlaceholder(meetingItem);
+  });
+
+  return {
+    meetings: mergedMeetings,
+    agendas: mergedAgendas,
+    has_more_meetings: !!incomingData?.has_more_meetings,
+    next_meeting_offset: Number.isInteger(incomingData?.next_meeting_offset)
+      ? incomingData.next_meeting_offset
+      : mergedMeetings.length,
+    meeting_offset: Number.isInteger(incomingData?.meeting_offset) ? incomingData.meeting_offset : 0,
+    meeting_limit: Number.isInteger(incomingData?.meeting_limit) ? incomingData.meeting_limit : incomingMeetings.length,
+  };
 }
 
 function haveClubsChanged(currentClubs, nextClubs) {
