@@ -296,54 +296,6 @@ async function saveLanguage(l) {
     if(!postId || !clubs.length) {
       return;
     }
-
-    async function fetchMoreMeetings() {
-      if(!clubs.length) {
-        return false;
-      }
-      const currentClub = clubs[0];
-      const latestQueryData = useClubMeetingStore.getState().queryData || {};
-      if(!latestQueryData.has_more_meetings) {
-        return false;
-      }
-
-      const requestKey = currentClub.domain;
-      if(moreMeetingsRequestsInFlight.has(requestKey)) {
-        return false;
-      }
-
-      const offset = Number.isInteger(latestQueryData.next_meeting_offset)
-        ? latestQueryData.next_meeting_offset
-        : (Array.isArray(latestQueryData.meetings) ? latestQueryData.meetings.length : 0);
-      const limit = 4;
-      const queryString = `${currentClub.url}?language=${language}&lightweight=1&meeting_offset=${offset}&meeting_limit=${limit}`;
-
-      moreMeetingsRequestsInFlight.add(requestKey);
-      try {
-        const response = await fetch(queryString);
-        if(!response.ok) {
-          console.log('fetchMoreMeetings response not ok', response.status);
-          return false;
-        }
-        const data = await response.json();
-        if(!data || !Array.isArray(data.meetings) || !data.meetings.length) {
-          return false;
-        }
-
-        const currentData = useClubMeetingStore.getState().queryData || {};
-        const merged = mergeLightweightMeetingData(currentData, data, currentClub.domain);
-        setQueryData({
-          ...currentData,
-          ...merged,
-        });
-        return true;
-      } catch (error) {
-        console.log('fetchMoreMeetings error', error);
-        return false;
-      } finally {
-        moreMeetingsRequestsInFlight.delete(requestKey);
-      }
-    }
     const currentClub = clubs[0];
     const requestKey = makeMeetingKey(currentClub.domain, postId);
     if(loadedMeetingDetails.has(requestKey) || meetingDetailsInFlight.has(requestKey)) {
@@ -390,6 +342,54 @@ async function saveLanguage(l) {
       console.log('fetchMeetingDetails error', error);
     } finally {
       meetingDetailsInFlight.delete(requestKey);
+    }
+  }
+
+  async function fetchMoreMeetings() {
+    if(!clubs.length) {
+      return false;
+    }
+    const currentClub = clubs[0];
+    const latestQueryData = useClubMeetingStore.getState().queryData || {};
+    if(!latestQueryData.has_more_meetings) {
+      return false;
+    }
+
+    const requestKey = currentClub.domain;
+    if(moreMeetingsRequestsInFlight.has(requestKey)) {
+      return false;
+    }
+
+    const offset = Number.isInteger(latestQueryData.next_meeting_offset)
+      ? latestQueryData.next_meeting_offset
+      : (Array.isArray(latestQueryData.meetings) ? latestQueryData.meetings.length : 0);
+    const limit = 4;
+    const queryString = `${currentClub.url}?language=${language}&lightweight=1&meeting_offset=${offset}&meeting_limit=${limit}`;
+
+    moreMeetingsRequestsInFlight.add(requestKey);
+    try {
+      const response = await fetch(queryString);
+      if(!response.ok) {
+        console.log('fetchMoreMeetings response not ok', response.status);
+        return false;
+      }
+      const data = await response.json();
+      if(!data || !Array.isArray(data.meetings) || !data.meetings.length) {
+        return false;
+      }
+
+      const currentData = useClubMeetingStore.getState().queryData || {};
+      const merged = mergeLightweightMeetingData(currentData, data, currentClub.domain);
+      setQueryData({
+        ...currentData,
+        ...merged,
+      });
+      return true;
+    } catch (error) {
+      console.log('fetchMoreMeetings error', error);
+      return false;
+    } finally {
+      moreMeetingsRequestsInFlight.delete(requestKey);
     }
   }
   
